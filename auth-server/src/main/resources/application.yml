@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: auth-server
+
+server:
+  port: 9000
+  servlet:
+    session:
+      cookie:
+        # Cookies ignore the port, so three apps on localhost would otherwise overwrite each other's JSESSIONID.
+        name: AUTH_SERVER_SESSIONID
