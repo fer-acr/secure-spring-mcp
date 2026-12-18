@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: mcp-server
+  ai:
+    mcp:
+      server:
+        name: secure-spring-mcp-server
+        protocol: STREAMABLE
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # The auth-server module. mcp-server-security fetches its metadata and JWKS eagerly, at startup
+          # (plain Spring Boot would wait for the first token), so the auth server must be up first.
+          issuer-uri: http://localhost:9000
+
+server:
+  port: 8090
+  servlet:
+    session:
+      cookie:
+        name: MCP_SERVER_SESSIONID

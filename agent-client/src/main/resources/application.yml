@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: agent-client
+  ai:
+    mcp:
+      client:
+        type: SYNC
+        # Don't connect on startup: MCP calls are made later, on behalf of a logged-in user
+        # (which is also what mcp-security 0.2.0 will require).
+        initialized: false
+
+server:
+  port: 8080
+  servlet:
+    session:
+      cookie:
+        name: AGENT_CLIENT_SESSIONID
