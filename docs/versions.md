@@ -39,11 +39,38 @@ So `agent-client` stays thin and is built around a logged-in user from the start
 - **WebMVC only:** `mcp-security`'s OAuth2 and API-key server support require WebMVC; WebFlux only gets origin
   validation (0.1.15 `mcp-server.md`).
 - **Audience validation is off by default** in `mcp-server-security` (`validateAudienceClaim`, RFC 8707), and
-  session binding (`sessionBinding`) is opt-in. To be confirmed by the attack scenarios.
+  session binding (`sessionBinding`) is opt-in. Neither has a Boot property: both need a custom filter chain.
+  When on, the expected audience is rebuilt per request from the request URL (`ResourceIdentifier#getResource`),
+  i.e. from the `Host` header; see [findings.md](findings.md). `mcp-server` validates a configured audience
+  through Spring Boot's `spring.security.oauth2.resourceserver.jwt.audiences` instead.
 - **Eager issuer resolution:** `mcp-server-security-spring-boot` fetches the issuer's discovery document *and*
   JWKS while the context starts, so the MCP server fails to start if the authorization server is not reachable.
   Plain Spring Boot defers both until the first token. Found while building the skeleton; matters for startup
-  order in Docker and Testcontainers.
+  order in Docker and Testcontainers. Worked around in `mcp-server`: Boot 4.2's issuer-uri decoder is a
+  `SupplierJwtDecoder` that validates issuer and `jwt.audiences` (Boot 4.2.0 `JwtDecoderConfiguration` sources),
+  and `McpServerOAuth2Configurer#jwtDecoder` accepts it; the context then starts with the issuer unreachable
+  (`McpServerApplicationTest`).
+- **The library's Boot auto-configuration backs off** (`@ConditionalOnDefaultWebSecurity`) as soon as the app
+  declares a `SecurityFilterChain`, and with it the registration of `McpServerSecurityProperties`
+  (`spring.ai.mcp.server.security.allowed-origins` / `allowed-hosts`); `@EnableConfigurationProperties` it again to
+  keep origin validation (0.1.15 sources).
+- **A custom `protectedResourceMetadataCustomizer` replaces the default one** (which set `authorization_servers`
+  and `resource_name`) instead of adding to it, so those have to be set again (`McpServerOAuth2Configurer`
+  0.1.15 sources).
+- **Spring Security 7.2's `BearerTokenAuthenticationEntryPoint` already adds `resource_metadata`** (quoted, but
+  pointing at `/.well-known/oauth-protected-resource` without the resource path), and since 7.1 has
+  `setResourceMetadataParameterResolver` to change the URL. The metadata filter answers
+  `GET /.well-known/oauth-protected-resource/**` and derives `resource` from the path suffix and the request's
+  host (7.2.0 sources).
+- **Spring AI 2.1 MCP annotations** live in `org.springframework.ai.mcp.annotation` (`spring-ai-mcp-annotations`);
+  `@McpTool(annotations = @McpAnnotations(...))` carries the MCP tool hints, and `destructiveHint` defaults to
+  `true`. The scanner's `ServerMcpAnnotatedBeans#getBeansByAnnotation(McpTool.class)` returns the tool beans
+  (2.1.0 sources).
+- **Sync tools run on the request thread** in a servlet app: Spring AI 2.1 registers a customizer that sets
+  `immediateExecution(true)` (`McpServerAutoConfiguration#servletMcpSyncServerCustomizer`), so
+  `SecurityContextHolder` holds the bearer token's authentication inside a tool (`ToolCallTest`).
+- **MCP Java SDK 2.2.0 client** turns a `401`/`403` into `McpHttpClientTransportAuthorizationException`
+  (`HttpClientStreamableHttpTransport` sources).
 - **Dynamic client registration is on by default** in `mcp-authorization-server-spring-boot`
   (`spring.ai.mcp.authorizationserver.dynamic-client-registration.enabled`, default `true`), and it is *open*:
   `McpOpenClientRegistryAuthorizationManager` permits every `POST /oauth2/register` and the metadata advertises
