@@ -10,9 +10,13 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          # The auth-server module. mcp-server-security fetches its metadata and JWKS eagerly, at startup
-          # (plain Spring Boot would wait for the first token), so the auth server must be up first.
-          issuer-uri: http://localhost:9000
+          # The auth-server module. Resolved on the first token (Spring Boot's decoder, see
+          # McpServerSecurityConfiguration), so the MCP server can start before the auth server.
+          issuer-uri: ${AUTH_SERVER_ISSUER:http://localhost:9000}
+          # RFC 8707: only tokens minted for this MCP server (aud = its resource identifier) are accepted.
+          # Must match what clients send as `resource`, i.e. the public URL of the MCP endpoint.
+          audiences:
+            - ${MCP_SERVER_RESOURCE:http://localhost:8090/mcp}
 
 server:
   port: 8090
