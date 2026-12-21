@@ -1,6 +1,55 @@
 spring:
   application:
     name: auth-server
+  ai:
+    mcp:
+      authorizationserver:
+        dynamic-client-registration:
+          # mcp-authorization-server turns DCR on by default, and with it POST /oauth2/register is open to anyone
+          # (no initial access token). Off until the "open dynamic client registration" attack scenario.
+          enabled: false
+  security:
+    # A single in-memory user for now (form login on the authorization server).
+    user:
+      name: ${DEMO_USER_NAME:alice}
+      password: ${DEMO_USER_PASSWORD:password}
+    oauth2:
+      authorizationserver:
+        # Fixed issuer: tokens, metadata and the resource server's validation all depend on it.
+        # Without it the issuer is derived from each request's host, which a proxy can change.
+        issuer: ${AUTH_SERVER_ISSUER:http://localhost:9000}
+        client:
+          agent-client:
+            registration:
+              client-id: agent-client
+              # Dev-only default; override with AGENT_CLIENT_SECRET outside a laptop.
+              client-secret: "{noop}${AGENT_CLIENT_SECRET:agent-client-secret}"
+              client-name: Support agent
+              client-authentication-methods:
+                - client_secret_basic
+              # The agent acts on behalf of a user: no client_credentials grant.
+              authorization-grant-types:
+                - authorization_code
+                - refresh_token
+              redirect-uris:
+                # mcp-client-security's redirect convention: {baseUrl}/authorize/oauth2/code/{registrationId}
+                - http://localhost:8080/authorize/oauth2/code/authserver
+              # One scope per MCP tool (see mcp-server). The client may ask for any of them;
+              # what it is actually granted depends on what it requests and the user approves.
+              scopes:
+                - orders.read
+                - orders.annotate
+                - refunds.issue
+                - customers.delete
+            require-proof-key: true
+            # The user sees and approves the scopes the agent asks for.
+            require-authorization-consent: true
+            token:
+              access-token-time-to-live: 5m
+              authorization-code-time-to-live: 1m
+              # Rotate refresh tokens: a stolen one is only good until the agent next refreshes.
+              reuse-refresh-tokens: false
+              refresh-token-time-to-live: 8h
 
 server:
   port: 9000

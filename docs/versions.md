@@ -44,5 +44,31 @@ So `agent-client` stays thin and is built around a logged-in user from the start
   JWKS while the context starts, so the MCP server fails to start if the authorization server is not reachable.
   Plain Spring Boot defers both until the first token. Found while building the skeleton; matters for startup
   order in Docker and Testcontainers.
+- **Dynamic client registration is on by default** in `mcp-authorization-server-spring-boot`
+  (`spring.ai.mcp.authorizationserver.dynamic-client-registration.enabled`, default `true`), and it is *open*:
+  `McpOpenClientRegistryAuthorizationManager` permits every `POST /oauth2/register` and the metadata advertises
+  `registration_endpoint`. With it on, an anonymous registration returned `201` in our test; with it off, the
+  endpoint is gone from the metadata and the request is refused (0.1.15 sources, `AuthorizationServerMetadataTest`).
+- **Audience on the authorization server side:** `ResourceIdentifierAudienceTokenCustomizer` sets `aud` to the
+  `resource` parameter of the *token* request, only when the client sends one, and never for access tokens
+  that include the `openid` scope. Nothing ties a client to a resource: upstream lists "every client supports
+  ALL `resource` identifiers" as a known limitation (0.1.15 sources and README).
+- **A request with no scope skips consent** (`McpNoScopeClientConsentNotRequired`), even for a client
+  registered with `require-authorization-consent: true`, and the token then has no `scope` claim at all
+  (`AuthorizationCodeFlowTest`). A resource server that authorizes on "authenticated" alone hands such a
+  token everything.
+- **OIDC discovery is not served** by the MCP authorization server configuration: `/.well-known/openid-configuration`
+  answers `404` on purpose so `NimbusJwtDecoder.withIssuerLocation` falls through to RFC 8414 instead of following
+  a login redirect (comment in `McpAuthorizationServerConfigurer#init`).
+- **Spring Boot 4.2 client defaults** for `spring.security.oauth2.authorizationserver.client.*`:
+  `require-proof-key: true`, access token 5 min, refresh token 60 min, `reuse-refresh-tokens: true`
+  (Boot 4.2.0 `OAuth2AuthorizationServerProperties` sources). We set rotation explicitly.
+- **Metadata is server-wide:** `grant_types_supported` lists `authorization_code`, `client_credentials`,
+  `refresh_token` and `urn:ietf:params:oauth:grant-type:token-exchange` whatever the registered clients allow;
+  `code_challenge_methods_supported` is `["S256"]` only (fetched from a running `auth-server`).
+- **Test gotcha:** the authorization endpoint reads a GET's parameters from the query string, so MockMvc's
+  `.param(...)` yields `400 invalid_request (response_type)`; build the URI instead. And redirect URIs with
+  host `localhost` must match exactly (only IP loopbacks get the RFC 8252 any-port rule;
+  `OAuth2AuthorizationCodeRequestAuthenticationValidator`, Spring Security 7.2.0).
 - **Contribution policy:** `mcp-security` only accepts pull requests for issues assigned to their author, and
   rejects issues or pull requests driven only by an AI agent.
